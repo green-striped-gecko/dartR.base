@@ -285,3 +285,4 @@ gl.sim.apply,dartR.sim,utility,luis,done,61
 utils.wf.ref.values,dartR.sim,utility,luis,done,47
 utils.wf.cpp,dartR.sim,utility,luis,done,48
 utils.hamming.prepare,dartR.base,utility,luis,done,417
+gl.bayescan,dartR.popgen,analysis,luis,pr-open,140
