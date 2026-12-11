@@ -78,6 +78,25 @@ Proposed change: house formatting (change 6).
 Failure scenario: a user who fills `x$chromosome` but not `x$position` gets every locus squeezed into 68 bp per chromosome, with no message.
 Proposed change 7: when `x@position` equals `x$other$loc.metrics$SnpPosition`, warn at `verbose >= 1` that the positions look like positions within tags and name the fix.
 
+Raised during work on `gl.bayescan` (dartR.popgen#140), after the PR was opened. All four change the help page only.
+
+**F8 [MEDIUM, confidence: high] — no guidance for BayeScan output (principle: plotted height is per-locus evidence)**
+`@details` suggests -log10(q) from `gl.run.bayescan`. A q-value depends on every other locus in the run, has a floor set by the sample sizes, and is 0 when the posterior probability is 1.
+Failure scenario: peak heights read as per-locus evidence when they rank a list; with a small design all called loci sit at the same floor.
+Proposed change 8: Details recommends `log10.PO` from `gl.bayescan` with `log.values = FALSE` and a threshold at the smallest `log10.PO` among called loci, and says not to plot `log10.PO` from `gl.run.bayescan` (1000 when the posterior probability is 1).
+
+**F9 [LOW, confidence: high] — balancing-selection loci drawn as peaks (principle: plotted peaks match the outlier call)**
+`log10.PO` is high for alpha < 0 as well as alpha > 0.
+Failure scenario: loci under balancing selection look like diversifying outliers.
+Proposed change 9: Details gives the recipe `values = ifelse(alpha > 0, log10.PO, NA)`; no new argument.
+
+**F10 [LOW, confidence: high] — values from separate runs per chromosome (principle: one scale across chromosomes)**
+Failure scenario: an outlier scan run per chromosome gives each chromosome its own estimates (with BayeScan, its own beta and q-values), so heights and one threshold line are compared across chromosomes that do not share a scale.
+Proposed change 10: Details note that values must come from one analysis of the whole genome.
+
+**F11 [LOW, confidence: high] — no link to gl.bayescan (DOC1)**
+Proposed change 11: `@seealso` and an example with `gl.bayescan`, added after dartR.popgen#140 merges; before that R CMD check warns about a link to a topic that does not exist.
+
 ## Approval
 
 | Change | Decision | By | Note |
@@ -89,6 +108,10 @@ Proposed change 7: when `x@position` equals `x$other$loc.metrics$SnpPosition`, w
 | 5 | approved | Luis | |
 | 6 | approved | Luis | `@author`: Luis Mijangos only |
 | 7 | approved | Luis | addendum F7 |
+| 8 | approved | Luis | addendum F8 |
+| 9 | approved | Luis | addendum F9 |
+| 10 | approved | Luis | addendum F10 |
+| 11 | approved, deferred | Luis | apply after dartR.popgen#140 merges |
 
 ## Outcome
 
@@ -98,6 +121,8 @@ Proposed change 7: when `x@position` equals `x$other$loc.metrics$SnpPosition`, w
 - `devtools::document()`: `export(gl.plot.manhattan)` in NAMESPACE; `gl.outflank.Rd` and `gl.run.bayescan.Rd` gain the `@family selection` link. NEWS entry under 1.3.1.
 - `R CMD check --no-manual`: 0 errors; 1 warning (packages built under R 4.4.3 on the check machine) and 2 notes (`.git` file of the worktree, clock check), none from the new file. Examples run in 0.34 s.
 - PR: green-striped-gecko/dartR.popgen#139 into `dev`.
+- Changes 8-10 applied in 60b0fc7 on `add-gl.plot.manhattan` (Details only; `man/gl.plot.manhattan.Rd` regenerated, `tools::checkRd` clean, 37 expectations pass). The Details snippet was run against `gl.bayescan` from #140 (6e6814a) on `platypus.gl`: `log10.PO` finite on every tested locus; q-value non-decreasing as `log10.PO` falls; with a q cutoff of 0.853 the 31 loci drawn larger are exactly the called loci; the alpha > 0 recipe draws no locus with alpha < 0. No locus reaches q <= 0.05 on these data (smallest attainable q 7.4e-10).
+- Change 11 pending: dartR.popgen#140 not merged.
 
 ## Machine block
 
@@ -118,7 +143,11 @@ Proposed change 7: when `x@position` equals `x$other$loc.metrics$SnpPosition`, w
     {"id": "F4", "severity": "MEDIUM", "confidence": "high", "rule": "principle: comment and code agree", "status": "approved", "change": 3},
     {"id": "F6", "severity": "MEDIUM", "confidence": "high", "rule": "DOC1", "status": "approved", "change": 6},
     {"id": "F7", "severity": "MEDIUM", "confidence": "high", "rule": "DAT5", "status": "approved", "change": 7},
-    {"id": "F5", "severity": "LOW", "confidence": "high", "rule": "principle: no single-genome assumptions", "status": "approved", "change": 4}
+    {"id": "F5", "severity": "LOW", "confidence": "high", "rule": "principle: no single-genome assumptions", "status": "approved", "change": 4},
+    {"id": "F8", "severity": "MEDIUM", "confidence": "high", "rule": "principle: plotted height is per-locus evidence", "status": "approved", "change": 8},
+    {"id": "F9", "severity": "LOW", "confidence": "high", "rule": "principle: plotted peaks match the outlier call", "status": "approved", "change": 9},
+    {"id": "F10", "severity": "LOW", "confidence": "high", "rule": "principle: one scale across chromosomes", "status": "approved", "change": 10},
+    {"id": "F11", "severity": "LOW", "confidence": "high", "rule": "DOC1", "status": "deferred", "change": 11}
   ],
   "coverage_skipped": ["TST2: no function exists to snapshot", "GIT2: dev_luis diverged, Phase C used a worktree from origin/dev"],
   "status": "pr-open",
