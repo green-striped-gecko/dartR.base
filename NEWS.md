@@ -23,6 +23,14 @@
   BPP `phase` setting goes with each method. Function review v2:
   function-review/reports/dartR.base/gl2bpp-v2.md.
 
+* `gl2bpp()`: objects read from newer DArT reports, which give both tag
+  sequences of each SNP (TrimmedSequenceRef and TrimmedSequenceSnp), are
+  written from those two sequences. Before, the reference tag was rebuilt
+  from the SNP tag, so variable positions linked to a SNP were written as
+  invariant (1,927 of 15,418 single-SNP tags in one report) and 228,907
+  sequences in tags with several SNPs were written as N (now 13,764).
+  Output from older reports, which give one TrimmedSequence, is unchanged.
+
 * New `gl.last.plot()`: returns the plot of the last dartR function that
   made one, so it can be changed or saved without `plot.file`. Functions
   such as the filters still return the genlight object; their plot is kept

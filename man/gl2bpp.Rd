@@ -16,8 +16,9 @@ gl2bpp(
 }
 \arguments{
 \item{x}{Name of the genlight object containing the SNP data, with
-'TrimmedSequence' and 'SnpPosition' in the locus metrics and the alleles
-in loc.all [required].}
+'SnpPosition' and the tag sequences ('TrimmedSequenceRef' and
+'TrimmedSequenceSnp', or 'TrimmedSequence') in the locus metrics and the
+alleles in loc.all [required].}
 
 \item{method}{1, heterozygous sites as IUPAC ambiguity codes; 2, one
 haplotype chosen at random, see details [default 1].}
@@ -48,20 +49,26 @@ file is written by the user.
 }
 \details{
 \strong{One locus per tag.} DArT calls each SNP from the reads that match
-two exact tag sequences: the TrimmedSequence (reference tag) and the same
-sequence carrying the alternative allele (SNP tag). A genotype of 0, 1 or
-2 therefore says whether an individual carries the reference tag, both
-tags, or the SNP tag. Each tag (the clone ID, the part of AlleleID before
-the first '|') is written as one locus. When a tag carries several SNPs,
-their rows are combined to rebuild the individual's two haplotypes; when
-no pair of haplotypes reproduces all its calls, the individual is written
-as N at that locus. Do not remove secondaries (gl.filter.secondaries())
-before running this function.
+two exact tag sequences: the reference tag and the SNP tag. A genotype of
+0, 1 or 2 therefore says whether an individual carries the reference tag,
+both tags, or the SNP tag. Newer reports give both sequences
+(TrimmedSequenceRef and TrimmedSequenceSnp), which can differ at more
+positions than the reported SNP; both are written as they are. Older
+reports give only the reference tag (TrimmedSequence), and the SNP tag is
+built by placing the alternative allele at SnpPosition; so is a SNP whose
+two sequences are identical in the report. Each tag (the clone ID, the
+part of AlleleID before the first '|') is written as one locus. When a
+tag carries several SNPs, their rows are combined to rebuild the
+individual's two haplotypes; when no pair of haplotypes reproduces all
+its calls, the individual is written as N at that locus. Do not remove
+secondaries (gl.filter.secondaries()) before running this function.
 
-The bases at SNP positions come from the alleles in loc.all; all other
-bases come from the TrimmedSequence. A SNP whose call is missing is
-written as N at its position, and an individual missing at every SNP of
-a tag is written as a sequence of N (BPP treats N as missing data). Every
+With TrimmedSequence alone, the bases at SNP positions come from the
+alleles in loc.all and all other bases from the TrimmedSequence. When the
+two tags of a SNP differ in length, the shorter is completed with N. A
+SNP whose call is missing is written as N at its position, and an
+individual missing at every SNP of a tag is written as a sequence of N
+(BPP treats N as missing data). Every
 individual is written at every locus, so the number of sequences per
 species in the species&tree line of the control file is the number of
 individuals of each population.
@@ -75,10 +82,12 @@ at random, as in Ellegren et al. (2012); set phase = 0. It discards one
 allele at every heterozygous site; call set.seed() first for
 reproducible output.
 
-\strong{Checks.} Loci whose SNP falls outside the TrimmedSequence are
-removed, as in gl.filter.overshoot(). Loci whose TrimmedSequence base at
-SnpPosition (0-based) is neither allele in loc.all are removed with the
-other SNPs of their tag: such a sequence cannot be the tag of that SNP,
+\strong{Checks.} Loci whose SNP falls outside a tag sequence are
+removed, as in gl.filter.overshoot(). Loci whose sequences do not carry
+the alleles in loc.all at SnpPosition (0-based) are removed with the
+other SNPs of their tag: allele 1 in TrimmedSequenceRef and allele 2 in
+TrimmedSequenceSnp, or either allele in TrimmedSequence when only that
+column is given. Such a sequence cannot be the tag of that SNP,
 which shows that the sequence metadata of the object are inconsistent
 (for example after objects are merged), so the loci that remain may be
 wrong as well. Whitespace in individual and population names is replaced

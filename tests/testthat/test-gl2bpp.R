@@ -393,3 +393,103 @@ test_that("gl2bpp stops above the decode limit for FBM objects", {
                       verbose = 0),
                "needs the whole genotype matrix")
 })
+
+# Newer DArT reports give both tag sequences (TrimmedSequenceRef and
+# TrimmedSequenceSnp), which can differ beyond the reported SNP; gl.read.dart()
+# copies TrimmedSequenceSnp into TrimmedSequence. Tag p1: one SNP at position
+# 6 (C/T) whose SNP tag also differs at position 30 (C -> A). Tag p2: two SNPs
+# sharing one reference tag, at 11 (T/C, SNP tag also differs at 35, T -> A)
+# and at 21 (G/A, SNP tag 4 bases longer because the SNP removes the
+# restriction site).
+bpp_pair_fixture <- function() {
+  x <- platypus.gl[1:5, 1:3]
+  m <- cbind(c(0, 1, 2, NA, 0),    # p1
+             c(0, 2, NA, 2, 1),    # p2, SNP at 11
+             c(0, NA, 2, 2, 1))    # p2, SNP at 21
+  x@gen <- new("genlight", m, ploidy = ploidy(x))@gen
+  locNames(x) <- c("p1-5-C/T", "p2-10-T/C", "p2-20-G/A")
+  x@loc.all <- c("C/T", "T/C", "G/A")
+  r1 <- paste(rep("ACGT", 10), collapse = "")
+  r2 <- paste(rep("TTTTGGGG", 5), collapse = "")
+  lm <- x@other$loc.metrics
+  lm$AlleleID <- c("900000011|F|0-5:C>T-5:C>T", "900000012|F|0-10:T>C-10:T>C",
+                   "900000012|F|0-20:G>A-20:G>A")
+  lm$TrimmedSequenceRef <- c(r1, r2, r2)
+  lm$TrimmedSequenceSnp <- c(at(at(r1, 6, "T"), 30, "A"),
+                             at(at(r2, 11, "C"), 35, "A"),
+                             paste0(at(r2, 21, "A"), "CATG"))
+  lm$TrimmedSequence <- lm$TrimmedSequenceSnp
+  lm$SnpPosition <- c(5, 10, 20)
+  x@other$loc.metrics <- lm
+  x
+}
+
+test_that("gl2bpp writes both tag sequences of newer reports as they are", {
+  # [approved v2 change 9]
+  od <- file.path(tempdir(), "bpp_v2_pair")
+  dir.create(od, showWarnings = FALSE)
+  x <- bpp_pair_fixture()
+  ids <- indNames(x)
+  r1 <- paste(rep("ACGT", 10), collapse = "")
+  r2 <- paste(rep("TTTTGGGG", 5), collapse = "")
+  s1 <- at(at(r1, 6, "T"), 30, "A")
+  out <- capture.output(gl2bpp(x, outfile = "pair.txt", outpath = od,
+                               verbose = 3))
+  expect_true(any(grepl("both tag sequences in the report: 3", out)))
+  L <- readLines(file.path(od, "pair.txt"))
+  expect_equal(L[c(1, 7)], c("5 40", "5 44"))
+  bl <- bpp_blocks(file.path(od, "pair.txt"))
+  # p1: the heterozygote is ambiguous at both positions where the tags differ
+  expect_equal(unname(bl[[1]][ids]),
+               c(r1, at(at(r1, 6, "Y"), 30, "M"), s1, strrep("N", 40), r1))
+  # p2: the shorter tags are completed with N
+  n4 <- "NNNN"
+  r2p <- paste0(r2, n4)
+  sa <- paste0(at(at(r2, 11, "C"), 35, "A"), n4)
+  sb <- paste0(at(r2, 21, "A"), "CATG")
+  expect_equal(unname(bl[[2]][ids]),
+               c(r2p,
+                 at(sa, 21, "N"),                    # 2, NA: SNP tag of 11
+                 at(sb, 11, "N"),                    # NA, 2: SNP tag of 21
+                 paste0(at(at(at(r2, 11, "Y"), 21, "R"), 35, "W"),
+                        n4),                         # 2, 2: both SNP tags
+                 strrep("N", 44)))                   # 1, 1: three tags
+
+  # TrimmedSequence is not used when both tag sequences are given
+  y <- x
+  y@other$loc.metrics$TrimmedSequence <- NULL
+  gl2bpp(y, outfile = "pair2.txt", outpath = od, verbose = 0)
+  expect_identical(readLines(file.path(od, "pair2.txt")), L)
+})
+
+test_that("gl2bpp builds the SNP tag when a report gives no distinct one", {
+  # [approved v2 change 9] a missing SNP sequence, or one identical to the
+  # reference tag, is built by placing allele 2 at SnpPosition
+  od <- file.path(tempdir(), "bpp_v2_pair_fb")
+  dir.create(od, showWarnings = FALSE)
+  x <- bpp_pair_fixture()
+  ids <- indNames(x)
+  r1 <- paste(rep("ACGT", 10), collapse = "")
+  x@other$loc.metrics$TrimmedSequenceSnp[1] <- r1
+  out <- capture.output(gl2bpp(x, outfile = "fb.txt", outpath = od,
+                               verbose = 3))
+  expect_true(any(grepl("SNP tag built at SnpPosition: 1", out)))
+  expect_false(any(grepl("loci removed", out)))
+  bl <- bpp_blocks(file.path(od, "fb.txt"))
+  expect_equal(unname(bl[[1]][ids[2:3]]), c(at(r1, 6, "Y"), at(r1, 6, "T")))
+
+  # a reference tag that does not carry allele 1 removes the tag
+  x <- bpp_pair_fixture()
+  x@loc.all[1] <- "T/C"
+  out <- capture.output(gl2bpp(x, outfile = "bad.txt", outpath = od,
+                               verbose = 1))
+  expect_true(any(grepl("1 loci removed", out)))
+  expect_length(bpp_blocks(file.path(od, "bad.txt")), 1)
+
+  # without any sequence column the function stops
+  x <- bpp_pair_fixture()
+  x@other$loc.metrics$TrimmedSequence <- NULL
+  x@other$loc.metrics$TrimmedSequenceSnp <- NULL
+  expect_error(gl2bpp(x, outpath = od, verbose = 0),
+               "must include the sequence of each locus")
+})
