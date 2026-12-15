@@ -1,5 +1,28 @@
 # dartR.base 1.3.2
 
+* `gl2bpp()`: BUG FIX, each DArT sequence tag is now written as one locus
+  built from the individual's two haplotypes. DArT calls each SNP from the
+  reads that match two exact tag sequences, so the calls of a tag's SNPs
+  together say which tags an individual carries. Before, (a) by default a
+  tag with two SNPs was written as two loci, each showing at the other SNP
+  a base that could contradict that SNP's call (221 of 1,276 cases in
+  platypus.gl); (b) with `merge.secondaries = TRUE`, individuals carrying
+  two different tags were written homozygous at both SNPs (14 cases in
+  platypus.gl); (c) method 2 took the reference base from TrimmedSequence
+  and wrote every homozygous call with the other allele where the sequence
+  carries allele 2 (8% of testset2.gl loci). Output therefore changes for
+  any dataset with tags carrying more than one SNP, and method 2 output
+  changes for a given seed. `merge.secondaries` is deprecated: FALSE is
+  ignored with a warning. Loci whose TrimmedSequence base at SnpPosition
+  is neither allele are removed with a warning, because the sequence
+  metadata are inconsistent. Whitespace in individual and population names
+  is replaced by '_' (BPP cannot read it). The files are written without
+  `sink()`, so an error no longer leaves the console redirected, and a
+  file-backed object is decoded through `utils.fbm.decode()`, which states
+  the memory needed and stops above the limit. The help page says which
+  BPP `phase` setting goes with each method. Function review v2:
+  function-review/reports/dartR.base/gl2bpp-v2.md.
+
 * New `gl.last.plot()`: returns the plot of the last dartR function that
   made one, so it can be changed or saved without `plot.file`. Functions
   such as the filters still return the genlight object; their plot is kept
