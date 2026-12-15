@@ -277,7 +277,7 @@ Proposed change: change 9.
 | 6 | approved | Luis | |
 | 7 | approved | Luis | |
 | 8 | approved | Luis | |
-| 9 | approved | Luis | 2026-12-15, after #466 was merged; applied in a follow-up PR |
+| 9 | approved | Luis | 2026-12-15, after #466 was merged; applied in follow-up PR #467 |
 
 ## Outcome (Phase C)
 
@@ -369,6 +369,6 @@ Tests: `tests/testthat/test-gl2bpp.R`, 19 tests, 109 assertions pass;
   ],
   "coverage_skipped": ["BPP executable round trip: BPP not installed"],
   "status": "pr-open",
-  "pr": 466
+  "pr": 467
 }
 ```
