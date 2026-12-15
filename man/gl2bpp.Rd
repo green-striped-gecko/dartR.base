@@ -68,10 +68,9 @@ alleles in loc.all and all other bases from the TrimmedSequence. When the
 two tags of a SNP differ in length, the shorter is completed with N. A
 SNP whose call is missing is written as N at its position, and an
 individual missing at every SNP of a tag is written as a sequence of N
-(BPP treats N as missing data). Every
-individual is written at every locus, so the number of sequences per
-species in the species&tree line of the control file is the number of
-individuals of each population.
+(BPP treats N as missing data). Every individual is written at every
+locus, so the number of sequences per species in the species&tree line
+of the control file is the number of individuals of each population.
 
 \strong{Methods.} method = 1 (recommended) writes heterozygous sites as
 IUPAC ambiguity codes. Set phase = 1 for every species in the control
@@ -90,9 +89,14 @@ TrimmedSequenceSnp, or either allele in TrimmedSequence when only that
 column is given. Such a sequence cannot be the tag of that SNP,
 which shows that the sequence metadata of the object are inconsistent
 (for example after objects are merged), so the loci that remain may be
-wrong as well. Whitespace in individual and population names is replaced
-by '_', because BPP ends a sequence name at the first space and splits
-Imap lines on whitespace.
+wrong as well. A tag is not written when BPP could not read it, because
+BPP stops at a locus without two sequences: a tag where no individual has
+a call and, with method = 2, a tag where only one individual has a call
+(with phase = 1, one diploid sequence counts as two). This happens after
+populations are dropped, so the loci written can differ between subsets
+of the same data. Whitespace in individual and population names is
+replaced by '_', because BPP ends a sequence name at the first space and
+splits Imap lines on whitespace.
 
 \strong{Interpretation.} Loci that are monomorphic in the analysed
 individuals are informative for BPP and need not be removed. A DArT SNP

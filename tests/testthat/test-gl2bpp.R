@@ -99,18 +99,41 @@ test_that("gl2bpp method 2 writes a file of the same shape (seeded)", {
   expect_false(any(startsWith(b2, " ") | endsWith(b2, " ")))
 })
 
-test_that("gl2bpp all-missing loci become all-N sequences for every individual", {
+test_that("gl2bpp does not write tags that BPP cannot read", {
+  # [approved v2 change 10] BPP stops at a locus without two sequences: a
+  # tag with no individual called is not written; with method 2 (phase = 0)
+  # neither is a tag with one individual called. Missing individuals in a
+  # written tag are still all-N sequences.
   od <- file.path(tempdir(), "bpp_n")
   dir.create(od, showWarnings = FALSE)
   x <- platypus.gl[1:6, 1:3]
   m <- as.matrix(x)
-  m[, 2] <- NA
+  m[, 2] <- NA                     # no individual called
+  m[, 3] <- c(0, NA, NA, NA, NA, NA)   # one individual called
+  m[, 1] <- c(0, NA, 0, 1, 2, 0)       # one individual missing
   x@gen <- new("genlight", m, ploidy = ploidy(x))@gen
-  gl2bpp(x, outfile = "n.txt", outpath = od, verbose = 0)
-  nblock <- bpp_locus(file.path(od, "n.txt"),
-                      paste0("^", locNames(x)[2], "\\^"))
-  expect_length(nblock, 6)
-  expect_true(all(grepl("^N+$", nblock)))
+  out <- capture.output(gl2bpp(x, outfile = "n.txt", outpath = od,
+                               verbose = 1))
+  expect_true(any(grepl("1 sequence tags not written", out)))
+  L <- readLines(file.path(od, "n.txt"))
+  expect_false(any(startsWith(L, paste0(locNames(x)[2], "^"))))
+  expect_length(bpp_blocks(file.path(od, "n.txt")), 2)
+  expect_match(bpp_locus(file.path(od, "n.txt"),
+                         paste0("^", locNames(x)[1], "\\^",
+                                indNames(x)[2], " ")), "^N+$")
+
+  set.seed(1)
+  out <- capture.output(gl2bpp(x, method = 2, outfile = "n2.txt",
+                               outpath = od, verbose = 1))
+  expect_true(any(grepl("2 sequence tags not written", out)))
+  expect_true(any(grepl("1 with no individual called and 1 with one", out)))
+  expect_length(bpp_blocks(file.path(od, "n2.txt")), 1)
+
+  # nothing left to write
+  m[] <- NA
+  x@gen <- new("genlight", m, ploidy = ploidy(x))@gen
+  expect_error(gl2bpp(x, outfile = "n3.txt", outpath = od, verbose = 0),
+               "no sequence tag has enough individuals")
 })
 
 test_that("gl2bpp rejects SilicoDArT data", {
@@ -226,12 +249,14 @@ test_that("platypus.gl tags with two SNPs", {
   gl2bpp(x, outfile = "off.txt", merge.secondaries = FALSE, outpath = od,
          verbose = 0)
   gl2bpp(x, outfile = "on.txt", outpath = od, verbose = 0)
-  expect_length(bpp_blocks(file.path(od, "on.txt")), 991)
+  # 991 tags, 6 of them with no individual called and not written
+  # ([approved v2 change 10])
+  expect_length(bpp_blocks(file.path(od, "on.txt")), 985)
   expect_identical(readLines(file.path(od, "off.txt")),
                    readLines(file.path(od, "on.txt")))
   on <- trimws(readLines(file.path(od, "on.txt")))
-  # 5811 missing sequences, plus 2 whose calls no pair of tags reproduces
-  expect_equal(sum(grepl("^\\S+ N+$", on)), 5813)
+  # 5325 missing sequences, plus 2 whose calls no pair of tags reproduces
+  expect_equal(sum(grepl("^\\S+ N+$", on)), 5327)
 
   pos <- as.numeric(x@other$loc.metrics$SnpPosition) + 1
   cid <- as.character(x@other$loc.metrics$CloneID)

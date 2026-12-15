@@ -31,6 +31,13 @@
   sequences in tags with several SNPs were written as N (now 13,764).
   Output from older reports, which give one TrimmedSequence, is unchanged.
 
+* `gl2bpp()`: tags that BPP cannot read are no longer written: tags where
+  no individual has a call and, with method = 2, tags with one individual
+  called. BPP stopped at such loci ("contains missing sequences only",
+  "at least two sequences"), so files from objects with all-NA loci did not
+  run (6 of the 991 tags of platypus.gl). The number not written is
+  reported.
+
 * New `gl.last.plot()`: returns the plot of the last dartR function that
   made one, so it can be changed or saved without `plot.file`. Functions
   such as the filters still return the genlight object; their plot is kept

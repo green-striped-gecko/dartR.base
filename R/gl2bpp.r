@@ -29,10 +29,9 @@
 #' two tags of a SNP differ in length, the shorter is completed with N. A
 #' SNP whose call is missing is written as N at its position, and an
 #' individual missing at every SNP of a tag is written as a sequence of N
-#' (BPP treats N as missing data). Every
-#' individual is written at every locus, so the number of sequences per
-#' species in the species&tree line of the control file is the number of
-#' individuals of each population.
+#' (BPP treats N as missing data). Every individual is written at every
+#' locus, so the number of sequences per species in the species&tree line
+#' of the control file is the number of individuals of each population.
 #'
 #' \strong{Methods.} method = 1 (recommended) writes heterozygous sites as
 #' IUPAC ambiguity codes. Set phase = 1 for every species in the control
@@ -51,9 +50,14 @@
 #' column is given. Such a sequence cannot be the tag of that SNP,
 #' which shows that the sequence metadata of the object are inconsistent
 #' (for example after objects are merged), so the loci that remain may be
-#' wrong as well. Whitespace in individual and population names is replaced
-#' by '_', because BPP ends a sequence name at the first space and splits
-#' Imap lines on whitespace.
+#' wrong as well. A tag is not written when BPP could not read it, because
+#' BPP stops at a locus without two sequences: a tag where no individual has
+#' a call and, with method = 2, a tag where only one individual has a call
+#' (with phase = 1, one diploid sequence counts as two). This happens after
+#' populations are dropped, so the loci written can differ between subsets
+#' of the same data. Whitespace in individual and population names is
+#' replaced by '_', because BPP ends a sequence name at the first space and
+#' splits Imap lines on whitespace.
 #'
 #' \strong{Interpretation.} Loci that are monomorphic in the analysed
 #' individuals are informative for BPP and need not be removed. A DArT SNP
@@ -338,6 +342,12 @@ gl2bpp <- function(x,
   n_merged <- 0L
   n_missing <- 0L
   n_inconsistent <- 0L
+  n_written <- 0L
+  # BPP stops at a locus without two sequences; with phase = 1 (method 1)
+  # one diploid sequence counts as two, with phase = 0 (method 2) it is one
+  min_called <- if (method == 1) 1L else 2L
+  n_drop_none <- 0L
+  n_drop_one <- 0L
 
   for (rows in rows_by_tag) {
     # Reference and SNP tag of each row, padded with N to the tag length
@@ -381,12 +391,13 @@ gl2bpp <- function(x,
         }
       }
       seqs[is.na(g1)] <- strrep("N", len)
-      n_missing <- n_missing + sum(is.na(g1))
+      has_data <- !is.na(g1)
+      tag_missing <- sum(is.na(g1))
+      tag_inconsistent <- 0L
     } else {
       # Several SNPs: each call places the individual on the row's
       # reference tag (0), SNP tag (2) or both (1); the union of these tags
       # is accepted when it has one or two members and reproduces every call
-      n_merged <- n_merged + 1L
       label <- paste0("sec-", locNames(x)[rows[1]])
       haps <- unique(c(ref, alt))
       iref <- match(ref, haps)
@@ -408,8 +419,9 @@ gl2bpp <- function(x,
         consistent <- consistent &
           (!called | (!is.na(predicted) & predicted == g[, k]))
       }
-      n_missing <- n_missing + sum(n_hap == 0)
-      n_inconsistent <- n_inconsistent + sum(n_hap > 0 & !consistent)
+      has_data <- consistent
+      tag_missing <- sum(n_hap == 0)
+      tag_inconsistent <- sum(n_hap > 0 & !consistent)
 
       seqs <- rep(strrep("N", len), n_ind)
       ok <- which(consistent)
@@ -445,8 +457,42 @@ gl2bpp <- function(x,
       }
     }
 
+    # A tag BPP cannot read is not written
+    n_called <- sum(has_data)
+    if (n_called < min_called) {
+      if (n_called == 0) {
+        n_drop_none <- n_drop_none + 1L
+      } else {
+        n_drop_one <- n_drop_one + 1L
+      }
+      next
+    }
+    n_written <- n_written + 1L
+    n_merged <- n_merged + as.integer(length(rows) > 1)
+    n_missing <- n_missing + tag_missing
+    n_inconsistent <- n_inconsistent + tag_inconsistent
     writeLines(c(paste(n_ind, len),
                  paste0(label, "^", ind_clean, " ", seqs)), con)
+  }
+
+  n_drop <- n_drop_none + n_drop_one
+  if (n_written == 0) {
+    stop(error(
+      "Fatal Error: no sequence tag has enough individuals with a call for",
+      "BPP (at least one with method = 1, two with method = 2)\n"
+    ))
+  }
+  if (n_drop > 0 && verbose >= 1) {
+    cat(warn(
+      "  Warning:", n_drop, "sequence tags not written, because BPP stops",
+      "at a locus without two sequences:", n_drop_none, "with no individual",
+      "called",
+      if (method == 2) {
+        paste("and", n_drop_one, "with one (with method = 2 each individual",
+              "is one sequence)")
+      },
+      "\n"
+    ))
   }
 
   # Imap file
@@ -461,7 +507,9 @@ gl2bpp <- function(x,
     cat(report("  Loci with both tag sequences in the report:",
                sum(pair[keep]), "; with the SNP tag built at SnpPosition:",
                sum(!pair[keep]), "\n"))
-    cat(report("  Sequence tags written as loci:", length(rows_by_tag),
+    cat(report("  Sequence tags not written, too few individuals called for",
+               "BPP:", n_drop, "\n"))
+    cat(report("  Sequence tags written as loci:", n_written,
                "; tags combined from more than one SNP row:", n_merged,
                "\n"))
     cat(report("  Sequences written as N: missing data", n_missing,
