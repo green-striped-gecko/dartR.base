@@ -296,7 +296,7 @@ Proposed change: change 10.
 | 7 | approved | Luis | |
 | 8 | approved | Luis | |
 | 9 | approved | Luis | 2026-12-15, after #466 was merged; applied in follow-up PR #467 |
-| 10 | approved | Luis | 2026-12-15, after #467 was merged; applied in a follow-up PR |
+| 10 | approved | Luis | 2026-12-15, after #467 was merged; applied in follow-up PR #468 |
 
 ## Outcome (Phase C)
 
@@ -409,6 +409,6 @@ Change 10: tests 19, 115 assertions pass; `test-position-slot.R`, 18 pass.
   ],
   "coverage_skipped": ["full-length BPP MCMC: short chains only (round trip and theta scaling)"],
   "status": "pr-open",
-  "pr": 467
+  "pr": 468
 }
 ```
