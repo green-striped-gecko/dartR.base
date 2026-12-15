@@ -203,6 +203,21 @@ report sequences, 13,764 cells fail. Older reports (one `TrimmedSequence`:
 platypus.gl, testset.gl, testset2.gl) are unaffected.
 Proposed change: change 9.
 
+**F13 [HIGH, confidence: high] -- BPP stops on loci without two sequences
+(principle: output usable by the target program; no catalogue rule fits)**
+Found in the first BPP round trip (BPP 4.8.8, after #467 was merged).
+`gl2bpp()` writes every tag, including tags where no individual has a
+call; BPP stops with "Locus ... contains missing sequences only". With
+method 2 (`phase = 0`) each individual is one sequence, and a tag with one
+individual called stops BPP with "Please ensure all loci have at least two
+sequences"; with `phase = 1` one diploid sequence counts as two.
+Failure scenario: `gl2bpp(platypus.gl)` writes 6 tags with no call, so BPP
+does not start; after `gl.keep.pop(platypus.gl, "TENTERFIELD")`, method 2
+also writes 5 tags with one individual called. A locus where one
+population has no sequences is accepted (6 such cases in the
+three-population file).
+Proposed change: change 10.
+
 ## Proposed changes
 
 1. Replace the per-SNP writer with the per-tag construction: haplotypes
@@ -239,6 +254,9 @@ Proposed change: change 9.
    present, use them as each row's two tags; keep the base swap for
    reports with one `TrimmedSequence` (F12).
    **Consequence: output changes for objects read from newer reports.**
+10. (Addendum) Do not write tags with fewer called individuals than BPP
+    needs (one with method 1, two with method 2); report the count (F13).
+    **Consequence: such tags are no longer in the file.**
 
 ## Coverage
 
@@ -278,6 +296,7 @@ Proposed change: change 9.
 | 7 | approved | Luis | |
 | 8 | approved | Luis | |
 | 9 | approved | Luis | 2026-12-15, after #466 was merged; applied in follow-up PR #467 |
+| 10 | approved | Luis | 2026-12-15, after #467 was merged; applied in follow-up PR #468 |
 
 ## Outcome (Phase C)
 
@@ -295,6 +314,7 @@ All eight changes applied.
 | 7 | `@details` rewritten; method-specific message; summary at `verbose >= 3` | run at `verbose = 3`, methods 1 and 2 |
 | 8 | `build =` dropped, DOC2 verbose text, one-paragraph description, example on platypus.gl | `devtools::document()`: only `man/gl2bpp.Rd` changed; `NAMESPACE` unchanged; roxygen ASCII only |
 | 9 | follow-up PR, branch `review-gl2bpp-refsnp` from `origin/dev` 0e005306 | platypus.gl, testset.gl and testset2.gl (call rate 1): files byte-identical to the #466 version, methods 1 and 2. DPla24-9425 report: sequences that no pair of tags reproduces 228,907 -> 13,764; 400 random single-SNP tags, 138,097 homozygous and missing sequences all equal to the report's sequences; 9 s for 22,054 SNPs. |
+| 10 | follow-up PR, branch `review-gl2bpp-bppread` from `origin/dev` 174ca0b0 | Against the #467 version: platypus.gl method 1, 6 tags not written (no call), method 2, 8 (6 + 2 with one call); TENTERFIELD method 2, 11 (6 + 5); testset2.gl (call rate 1), none; every written block byte-identical. BPP 4.8.8 runs on the unfiltered files: three populations method 1 (985 loci), TENTERFIELD method 1 (985) and method 2 (980). |
 
 Implementation decisions within the approved changes:
 
@@ -343,6 +363,25 @@ Change 9, implementation decisions:
 Tests: `tests/testthat/test-gl2bpp.R`, 19 tests, 109 assertions pass;
 `test-position-slot.R`, 18 pass.
 
+BPP round trip (BPP 4.8.8, macOS arm64, short chains of 100 burn-in and
+200 samples; ESS 3-35, so each value is rough):
+
+- Files from `gl2bpp()` read without error: method 1 with `phase = 1`,
+  one and three populations; method 2 with `phase = 0`.
+- TENTERFIELD (41 individuals, 985 tags, 66,470 sites), A00: theta
+  0.00180 (method 1) and 0.00193 (method 2); nucleotide diversity per site
+  from the genotypes, 0.00217.
+- Invariant tags added (random sequences, identical in every individual,
+  lengths drawn from the real tags): theta 0.00089 with 985 added (x0.49)
+  and 0.00047 with 2,955 added (x0.26), against x0.50 and x0.25 expected
+  from the site counts. Theta from a SNP report alone is inflated by the
+  ratio of all sequenced sites to the sites of the SNP tags, as the
+  Interpretation paragraph of the help page says.
+- The three-population run did not converge in 300 iterations; it shows
+  only that the file is read.
+
+Change 10: tests 19, 115 assertions pass; `test-position-slot.R`, 18 pass.
+
 ```json
 {
   "function": "gl2bpp",
@@ -365,10 +404,11 @@ Tests: `tests/testthat/test-gl2bpp.R`, 19 tests, 109 assertions pass;
     {"id": "F9", "severity": "LOW", "confidence": "high", "rule": "VRB1", "status": "applied", "change": 7},
     {"id": "F10", "severity": "LOW", "confidence": "high", "rule": "STY1", "status": "applied", "change": 4},
     {"id": "F11", "severity": "LOW", "confidence": "high", "rule": "DOC1", "status": "applied", "change": 8},
-    {"id": "F12", "severity": "HIGH", "confidence": "high", "rule": "output-correctness", "status": "applied", "change": 9}
+    {"id": "F12", "severity": "HIGH", "confidence": "high", "rule": "output-correctness", "status": "applied", "change": 9},
+    {"id": "F13", "severity": "HIGH", "confidence": "high", "rule": "output-usability", "status": "applied", "change": 10}
   ],
-  "coverage_skipped": ["BPP executable round trip: BPP not installed"],
+  "coverage_skipped": ["full-length BPP MCMC: short chains only (round trip and theta scaling)"],
   "status": "pr-open",
-  "pr": 467
+  "pr": 468
 }
 ```
