@@ -2,13 +2,12 @@
 % Please edit documentation in R/gl2bpp.r
 \name{gl2bpp}
 \alias{gl2bpp}
-\title{Converts a genlight object into a format suitable for input to the BPP 
-program}
+\title{Writes the sequence and Imap files for BPP from a genlight object}
 \usage{
 gl2bpp(
   x,
   method = 1,
-  merge.secondaries = FALSE,
+  merge.secondaries = TRUE,
   outfile = "output_bpp.txt",
   imap = "Imap.txt",
   outpath = NULL,
@@ -16,76 +15,99 @@ gl2bpp(
 )
 }
 \arguments{
-\item{x}{Name of the genlight object containing the SNP data [required].}
+\item{x}{Name of the genlight object containing the SNP data, with
+'TrimmedSequence' and 'SnpPosition' in the locus metrics and the alleles
+in loc.all [required].}
 
-\item{method}{One of 1 | 2, see details [default 1].}
+\item{method}{1, heterozygous sites as IUPAC ambiguity codes; 2, one
+haplotype chosen at random, see details [default 1].}
 
-\item{merge.secondaries}{Logical, if TRUE, secondary loci are merged into a
-single sequence [default FALSE].}
+\item{merge.secondaries}{Deprecated. The SNPs of a tag are always written
+as one locus; FALSE is ignored with a warning [default TRUE].}
 
-\item{outfile}{Name of the saved sequence alignment file
-[default 'output_bpp.txt'].}
+\item{outfile}{Name of the sequence file [default 'output_bpp.txt'].}
 
-\item{imap}{Name of the saved Imap file [default 'Imap.txt'].}
+\item{imap}{Name of the Imap file [default 'Imap.txt'].}
 
-\item{outpath}{Path where to save the output file [default global working
-directory or if not specified, tempdir()].}
+\item{outpath}{Path where to save the output files [default global
+working directory or if not specified, tempdir()].}
 
 \item{verbose}{Verbosity: 0, silent or fatal errors; 1, begin and end; 2,
-progress log; 3, progress and results summary; 5, full report
-[default NULL, adopting the global verbosity set by gl.set.verbosity(),
-or 2 if no global is set].}
+brief progress messages; 3, progress and results summary; 5, full report
+[default 2, unless specified using gl.set.verbosity].}
 }
 \value{
-returns no value (i.e. NULL), invisibly
+NULL, invisibly. The sequence file and the Imap file are written
+to outpath.
 }
 \description{
-This function generates the sequence alignment file and the Imap file. The 
-control file should produced by the user. 
-If method = 1, heterozygous positions are replaced by standard ambiguity 
-codes.
-If method = 2, the heterozygous state is resolved by randomly assigning one 
-or the other SNP variant to the individual.
-Trimmed sequences for which the SNP has been trimmed out, rarely, by adapter
- mis-identity are deleted.
-This function requires 'TrimmedSequence' and 'SnpPosition' (the 0-based
-position of the SNP within the sequence tag) to be among the locus
-metrics (\code{@other$loc.metrics}) and information of the type of
-alleles in slot loc.all (e.g. 'G/A').
+Writes the two input files that BPP (and HHSD, which runs BPP) reads: a
+multi-locus sequence file with one locus per DArT sequence tag, and an
+Imap file that assigns each individual to its population. The control
+file is written by the user.
 }
 \details{
-It's important to keep in mind that analyses based on coalescent theory, 
-like those done by the programme BPP, are meant to be used with sequence
- data. In this type of data, large chunks of DNA are sequenced, so when we
-  find polymorphic sites along the sequence, we know they are all on the same
-   chromosome. This kind of data, in which we know which chromosome each 
-   allele comes from, is called "phased data." Most data from reduced 
-   representation genome-sequencing methods, like DArTseq, is unphased, 
-   which means that we don't know which chromosome each allele comes from. 
-   So, if we apply coalescence theory to data that is not phased, we will get
-    biased results. As in Ellegren et al., one way to deal with this is to 
-    "haplodize" each genotype by randomly choosing one allele from 
-    heterozygous genotypes (2012) by using method = 2.
-    
-    Be mindful that there is little information in the literature on the
-     validity of this method.
+\strong{One locus per tag.} DArT calls each SNP from the reads that match
+two exact tag sequences: the TrimmedSequence (reference tag) and the same
+sequence carrying the alternative allele (SNP tag). A genotype of 0, 1 or
+2 therefore says whether an individual carries the reference tag, both
+tags, or the SNP tag. Each tag (the clone ID, the part of AlleleID before
+the first '|') is written as one locus. When a tag carries several SNPs,
+their rows are combined to rebuild the individual's two haplotypes; when
+no pair of haplotypes reproduces all its calls, the individual is written
+as N at that locus. Do not remove secondaries (gl.filter.secondaries())
+before running this function.
+
+The bases at SNP positions come from the alleles in loc.all; all other
+bases come from the TrimmedSequence. A SNP whose call is missing is
+written as N at its position, and an individual missing at every SNP of
+a tag is written as a sequence of N (BPP treats N as missing data). Every
+individual is written at every locus, so the number of sequences per
+species in the species&tree line of the control file is the number of
+individuals of each population.
+
+\strong{Methods.} method = 1 (recommended) writes heterozygous sites as
+IUPAC ambiguity codes. Set phase = 1 for every species in the control
+file, so that BPP treats each sequence as an unphased diploid and
+averages over its phase resolutions (Gronau et al. 2011; Flouri et al.
+2018). method = 2 writes one of the individual's two haplotypes, chosen
+at random, as in Ellegren et al. (2012); set phase = 0. It discards one
+allele at every heterozygous site; call set.seed() first for
+reproducible output.
+
+\strong{Checks.} Loci whose SNP falls outside the TrimmedSequence are
+removed, as in gl.filter.overshoot(). Loci whose TrimmedSequence base at
+SnpPosition (0-based) is neither allele in loc.all are removed with the
+other SNPs of their tag: such a sequence cannot be the tag of that SNP,
+which shows that the sequence metadata of the object are inconsistent
+(for example after objects are merged), so the loci that remain may be
+wrong as well. Whitespace in individual and population names is replaced
+by '_', because BPP ends a sequence name at the first space and splits
+Imap lines on whitespace.
+
+\strong{Interpretation.} Loci that are monomorphic in the analysed
+individuals are informative for BPP and need not be removed. A DArT SNP
+report contains only tags with at least one SNP; tags without variation
+are absent, which can bias estimates of the population size parameters
+(theta) upwards.
 }
 \examples{
 require(dartR.data)
-if (isTRUE(getOption("dartR_fbm"))) testset.gl <- gl.gen2fbm(testset.gl)
-test <- gl.filter.callrate(testset.gl,threshold = 1)
-test <- gl.filter.monomorphs(test)
-test <- gl.subsample.loc(test,n=50)
-gl2bpp(x = test, outpath=tempdir())
+if (isTRUE(getOption("dartR_fbm"))) platypus.gl <- gl.gen2fbm(platypus.gl)
+gl2bpp(platypus.gl, outpath = tempdir())
 
 }
 \references{
 \itemize{
-\item Ellegren, Hans, et al. "The genomic landscape of species divergence in
-Ficedula flycatchers." Nature 491.7426 (2012): 756-760.
-\item Flouri T., Jiao X., Rannala B., Yang Z. (2018) Species Tree Inference
-with BPP using Genomic Sequences and the Multispecies Coalescent. Molecular
-Biology and Evolution, 35(10):2585-2593. doi:10.1093/molbev/msy147
+\item Ellegren, H., et al. (2012) The genomic landscape of species
+divergence in Ficedula flycatchers. Nature 491:756-760.
+\item Flouri, T., Jiao, X., Rannala, B., Yang, Z. (2018) Species tree
+inference with BPP using genomic sequences and the multispecies
+coalescent. Molecular Biology and Evolution 35:2585-2593.
+doi:10.1093/molbev/msy147
+\item Gronau, I., Hubisz, M.J., Gulko, B., Danko, C.G., Siepel, A. (2011)
+Bayesian inference of ancient human demography from individual genome
+sequences. Nature Genetics 43:1031-1034. doi:10.1038/ng.937
 }
 }
 \seealso{

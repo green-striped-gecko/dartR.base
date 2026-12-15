@@ -1,107 +1,122 @@
 #' @name gl2bpp
-#' @title Converts a genlight object into a format suitable for input to the BPP 
-#' program
+#' @title Writes the sequence and Imap files for BPP from a genlight object
 #' @family linker
-#' 
+#'
 #' @description
-#' This function generates the sequence alignment file and the Imap file. The 
-#' control file should produced by the user. 
-
-#' If method = 1, heterozygous positions are replaced by standard ambiguity 
-#' codes.
-
-#' If method = 2, the heterozygous state is resolved by randomly assigning one 
-#' or the other SNP variant to the individual.
-
-#' Trimmed sequences for which the SNP has been trimmed out, rarely, by adapter
-#'  mis-identity are deleted.
-
-#' This function requires 'TrimmedSequence' and 'SnpPosition' (the 0-based
-#' position of the SNP within the sequence tag) to be among the locus
-#' metrics (\code{@other$loc.metrics}) and information of the type of
-#' alleles in slot loc.all (e.g. 'G/A').
-
+#' Writes the two input files that BPP (and HHSD, which runs BPP) reads: a
+#' multi-locus sequence file with one locus per DArT sequence tag, and an
+#' Imap file that assigns each individual to its population. The control
+#' file is written by the user.
+#'
 #' @details
-#' It's important to keep in mind that analyses based on coalescent theory, 
-#' like those done by the programme BPP, are meant to be used with sequence
-#'  data. In this type of data, large chunks of DNA are sequenced, so when we
-#'   find polymorphic sites along the sequence, we know they are all on the same
-#'    chromosome. This kind of data, in which we know which chromosome each 
-#'    allele comes from, is called "phased data." Most data from reduced 
-#'    representation genome-sequencing methods, like DArTseq, is unphased, 
-#'    which means that we don't know which chromosome each allele comes from. 
-#'    So, if we apply coalescence theory to data that is not phased, we will get
-#'     biased results. As in Ellegren et al., one way to deal with this is to 
-#'     "haplodize" each genotype by randomly choosing one allele from 
-#'     heterozygous genotypes (2012) by using method = 2.
-#'     
-#'     Be mindful that there is little information in the literature on the
-#'      validity of this method.
+#' \strong{One locus per tag.} DArT calls each SNP from the reads that match
+#' two exact tag sequences: the TrimmedSequence (reference tag) and the same
+#' sequence carrying the alternative allele (SNP tag). A genotype of 0, 1 or
+#' 2 therefore says whether an individual carries the reference tag, both
+#' tags, or the SNP tag. Each tag (the clone ID, the part of AlleleID before
+#' the first '|') is written as one locus. When a tag carries several SNPs,
+#' their rows are combined to rebuild the individual's two haplotypes; when
+#' no pair of haplotypes reproduces all its calls, the individual is written
+#' as N at that locus. Do not remove secondaries (gl.filter.secondaries())
+#' before running this function.
 #'
-#' @param x Name of the genlight object containing the SNP data [required].
-#' @param method One of 1 | 2, see details [default 1].
-#' @param merge.secondaries Logical, if TRUE, secondary loci are merged into a
-#' single sequence [default FALSE].
-#' @param outfile Name of the saved sequence alignment file
-#' [default 'output_bpp.txt'].
-#' @param imap Name of the saved Imap file [default 'Imap.txt'].
-#' @param outpath Path where to save the output file [default global working
-#' directory or if not specified, tempdir()].
+#' The bases at SNP positions come from the alleles in loc.all; all other
+#' bases come from the TrimmedSequence. A SNP whose call is missing is
+#' written as N at its position, and an individual missing at every SNP of
+#' a tag is written as a sequence of N (BPP treats N as missing data). Every
+#' individual is written at every locus, so the number of sequences per
+#' species in the species&tree line of the control file is the number of
+#' individuals of each population.
+#'
+#' \strong{Methods.} method = 1 (recommended) writes heterozygous sites as
+#' IUPAC ambiguity codes. Set phase = 1 for every species in the control
+#' file, so that BPP treats each sequence as an unphased diploid and
+#' averages over its phase resolutions (Gronau et al. 2011; Flouri et al.
+#' 2018). method = 2 writes one of the individual's two haplotypes, chosen
+#' at random, as in Ellegren et al. (2012); set phase = 0. It discards one
+#' allele at every heterozygous site; call set.seed() first for
+#' reproducible output.
+#'
+#' \strong{Checks.} Loci whose SNP falls outside the TrimmedSequence are
+#' removed, as in gl.filter.overshoot(). Loci whose TrimmedSequence base at
+#' SnpPosition (0-based) is neither allele in loc.all are removed with the
+#' other SNPs of their tag: such a sequence cannot be the tag of that SNP,
+#' which shows that the sequence metadata of the object are inconsistent
+#' (for example after objects are merged), so the loci that remain may be
+#' wrong as well. Whitespace in individual and population names is replaced
+#' by '_', because BPP ends a sequence name at the first space and splits
+#' Imap lines on whitespace.
+#'
+#' \strong{Interpretation.} Loci that are monomorphic in the analysed
+#' individuals are informative for BPP and need not be removed. A DArT SNP
+#' report contains only tags with at least one SNP; tags without variation
+#' are absent, which can bias estimates of the population size parameters
+#' (theta) upwards.
+#'
+#' @param x Name of the genlight object containing the SNP data, with
+#' 'TrimmedSequence' and 'SnpPosition' in the locus metrics and the alleles
+#' in loc.all [required].
+#' @param method 1, heterozygous sites as IUPAC ambiguity codes; 2, one
+#' haplotype chosen at random, see details [default 1].
+#' @param merge.secondaries Deprecated. The SNPs of a tag are always written
+#' as one locus; FALSE is ignored with a warning [default TRUE].
+#' @param outfile Name of the sequence file [default 'output_bpp.txt'].
+#' @param imap Name of the Imap file [default 'Imap.txt'].
+#' @param outpath Path where to save the output files [default global
+#' working directory or if not specified, tempdir()].
 #' @param verbose Verbosity: 0, silent or fatal errors; 1, begin and end; 2,
-#' progress log; 3, progress and results summary; 5, full report
-#' [default NULL, adopting the global verbosity set by gl.set.verbosity(),
-#' or 2 if no global is set].
+#' brief progress messages; 3, progress and results summary; 5, full report
+#' [default 2, unless specified using gl.set.verbosity].
 #'
-#' @return returns no value (i.e. NULL), invisibly
+#' @return NULL, invisibly. The sequence file and the Imap file are written
+#' to outpath.
 #'
 #' @author Author(s): Luis Mijangos. Custodian: Luis Mijangos -- Post to
 #' \url{https://groups.google.com/d/forum/dartr}
 #'
 #' @references
 #' \itemize{
-#' \item Ellegren, Hans, et al. "The genomic landscape of species divergence in
-#'Ficedula flycatchers." Nature 491.7426 (2012): 756-760.
-#' \item Flouri T., Jiao X., Rannala B., Yang Z. (2018) Species Tree Inference
-#'with BPP using Genomic Sequences and the Multispecies Coalescent. Molecular
-#' Biology and Evolution, 35(10):2585-2593. doi:10.1093/molbev/msy147
-#'}
+#' \item Ellegren, H., et al. (2012) The genomic landscape of species
+#' divergence in Ficedula flycatchers. Nature 491:756-760.
+#' \item Flouri, T., Jiao, X., Rannala, B., Yang, Z. (2018) Species tree
+#' inference with BPP using genomic sequences and the multispecies
+#' coalescent. Molecular Biology and Evolution 35:2585-2593.
+#' doi:10.1093/molbev/msy147
+#' \item Gronau, I., Hubisz, M.J., Gulko, B., Danko, C.G., Siepel, A. (2011)
+#' Bayesian inference of ancient human demography from individual genome
+#' sequences. Nature Genetics 43:1031-1034. doi:10.1038/ng.937
+#' }
 #'
 #' @examples
 #' require(dartR.data)
-#' if (isTRUE(getOption("dartR_fbm"))) testset.gl <- gl.gen2fbm(testset.gl)
-#' test <- gl.filter.callrate(testset.gl,threshold = 1)
-#' test <- gl.filter.monomorphs(test)
-#' test <- gl.subsample.loc(test,n=50)
-#' gl2bpp(x = test, outpath=tempdir())
+#' if (isTRUE(getOption("dartR_fbm"))) platypus.gl <- gl.gen2fbm(platypus.gl)
+#' gl2bpp(platypus.gl, outpath = tempdir())
 #'
 #' @export
 
 gl2bpp <- function(x,
                    method = 1,
-                   merge.secondaries = FALSE,
-                   outfile = "output_bpp.txt", 
+                   merge.secondaries = TRUE,
+                   outfile = "output_bpp.txt",
                    imap = "Imap.txt",
                    outpath = NULL,
                    verbose = NULL) {
-  
-  
+
   # SET VERBOSITY
   verbose <- gl.check.verbosity(verbose)
-  
+
   # SET WORKING DIRECTORY
-  outpath <- gl.check.wd(outpath,verbose=0)
+  outpath <- gl.check.wd(outpath, verbose = 0)
   outfilespec <- file.path(outpath, outfile)
   outfilespec_imap <- file.path(outpath, imap)
 
   # FLAG SCRIPT START
   funname <- match.call()[[1]]
-  funname <- utils.flag.start(func = funname,
-                   build = "v.2023.2",
-                   verbose = verbose)
-  
+  funname <- utils.flag.start(func = funname, verbose = verbose)
+
   # CHECK DATATYPE
   datatype <- utils.check.datatype(x, accept = "SNP", verbose = verbose)
-  
+
   # FUNCTION SPECIFIC ERROR CHECKING
 
   if (!method %in% c(1, 2)) {
@@ -111,339 +126,286 @@ gl2bpp <- function(x,
     ))
   }
 
-  # Check monomorphs have been removed up to date; an absent flag (an object
-  # not built by dartR) is treated as monomorphs not confirmed removed
-  if (!isTRUE(x@other$loc.metrics.flags$monomorphs)) {
-    if (verbose >= 2) {
-      cat(
-        warn(
-          "  Warning: Dataset contains monomorphic loci which will be included in the output fasta file\n"
-        )
-      )
-    }
+  # merge.secondaries is kept so that existing calls (e.g. the dartR app)
+  # still run; the SNPs of a tag are always combined
+  if (isFALSE(as.logical(merge.secondaries)) && verbose >= 1) {
+    cat(warn(
+      "  Warning: merge.secondaries is deprecated and FALSE is ignored: the",
+      "SNPs of a sequence tag are always written as one locus\n"
+    ))
   }
-  
-  if (length(x@other$loc.metrics$TrimmedSequence
-             ) != nLoc(x)) {
-    stop(
-      error(
-        "Fatal Error: Data must include Trimmed Sequences for each loci in a column called 'TrimmedSequence' in the @other$loc.metrics slot.\n"
-      )
-    )
+
+  if (length(x@other$loc.metrics$TrimmedSequence) != nLoc(x)) {
+    stop(error(
+      "Fatal Error: Data must include Trimmed Sequences for each loci in a",
+      "column called 'TrimmedSequence' in the @other$loc.metrics slot.\n"
+    ))
   }
   if (length(x@other$loc.metrics$SnpPosition) != nLoc(x)) {
-    stop(
-      error(
-        "Fatal Error: Data must include position information for each loci in x@other$loc.metrics$SnpPosition.\n"
-      )
-    )
+    stop(error(
+      "Fatal Error: Data must include position information for each loci in",
+      "x@other$loc.metrics$SnpPosition.\n"
+    ))
   }
   if (length(x@loc.all) != nLoc(x)) {
     stop(error(
-      "Fatal Error: Data must include type of alleles in the @loc.all slot.\n"))
-  }
-  
-  if (verbose >= 2) {
-    cat(
-      report(
-        "Assigning ambiguity codes to heterozygote SNPs\n"
-      )
-    )
-  } 
-  
-  # DO THE JOB
-  if (verbose >= 2) {
-    cat(report(
-      paste(
-        "  Removing loci for which SNP position is outside the length of the trimmed sequences\n"
-      )
+      "Fatal Error: Data must include type of alleles in the @loc.all slot.\n"
     ))
   }
-  x <- gl.filter.overshoot(x, verbose = 0)
 
-  #sort loci by snp position in case there are secondaries to be merged.
-  # Re-subset loc.metrics explicitly from the pre-sort object (DAT3): the
-  # dartR-class `[` method co-reorders loc.metrics but adegenet's plain
-  # genlight method does not, which paired locus names with the wrong
-  # TrimmedSequence
-  ord <- order(x@other$loc.metrics$SnpPosition)
-  old.metrics <- x@other$loc.metrics
-  x <- x[, ord]
-  x@other$loc.metrics <- old.metrics[ord, , drop = FALSE]
-
-  # METHOD = AMBIGUITY CODES
-
-  if (method == 1) {
-
-    snp <- as.character(x@loc.all)
-    snpmatrix <- as.matrix(x)
-    
-    # Create a lookup table for the ambiguity codes A T G C A A W R M) T W T K Y G R K G S C M Y S C
-    
-    conversion <-
-      matrix(
-        c(
-          "A",
-          "W",
-          "R",
-          "M",
-          "W",
-          "T",
-          "K",
-          "Y",
-          "R",
-          "K",
-          "G",
-          "S",
-          "M",
-          "Y",
-          "S",
-          "C"
-        ),
-        nrow = 4,
-        ncol = 4
-      )
-    colnames(conversion) <- c("A", "T", "G", "C")
-    rownames(conversion) <- colnames(conversion)
-    
-    # Extract alleles 1 and 2
-    allelepos <- x@other$loc.metrics$SnpPosition
-    allele1 <- gsub("(.)/(.)", "\\1", snp, perl = T)
-    allele2 <- gsub("(.)/(.)", "\\2", snp, perl = T)
-    
-    # Prepare the output fastA file
-    if (verbose >= 2) {
-      cat(report("Generating haplotypes ... This may take some time\n"))
-    }
-    
-    sink(outfilespec)
-    
-    for (j in 1:nLoc(x)) {
-      seq <- NA
-      for (i in 1:nInd(x)) {
-        if (is.na(snpmatrix[i, j])) {
-          code <- "N"
-        } else {
-          if (snpmatrix[i, j] == 0) {
-            a1 <- allele1[j]
-            a2 <- allele1[j]
-          }
-          if (snpmatrix[i, j] == 1) {
-            a1 <- allele1[j]
-            a2 <- allele2[j]
-          }
-          if (snpmatrix[i, j] == 2) {
-            a1 <- allele2[j]
-            a2 <- allele2[j]
-          }
-          code <- conversion[a1, a2]
-        }
-        snppos <- allelepos[j]
-          if (code != "N") {
-            seq[i] <-
-              paste0(
-                substr(
-                  as.character(
-                    x@other$loc.metrics$TrimmedSequence[j]
-                  ),
-                  1,
-                  snppos
-                ),
-                code,
-                substr(
-                  x@other$loc.metrics$TrimmedSequence[j],
-                  snppos + 2,
-                  500
-                )
-              )
-          } else {
-            seq[i] <-
-              paste(rep("N", nchar(
-                as.character(
-                  x@other$loc.metrics$TrimmedSequence[j]
-                )
-              )), collapse = "")
-          }
-      }
-
-      cat(paste0(nInd(x), " ", nchar(seq[1]), "\n"), sep = "")
-      cat(paste0(locNames(x)[j], "^", indNames(x), " ", seq, "\n"), sep = "")
-
-    }
-    
-    # Close the output file
-    sink()
-  }
-    
-    # METHOD = RANDOM ASSIGNMENT
-    
-    if (method == 2 ) {
-      # Randomly allocate heterozygotes (1) to homozygote state (0 or 2)
-      matrix <- as.matrix(x)
-      # cat('Randomly allocating heterozygotes (1) to homozygote state (0 or 2)\n') pb <- txtProgressBar(min=0, max=1, style=3,
-      # initial=0, label='Working ....') getTxtProgressBar(pb)
-      r <- nrow(matrix)
-      c <- ncol(matrix)
-      for (i in 1:r) {
-        for (j in 1:c) {
-          if (matrix[i, j] == 1 && !is.na(matrix[i, j])) {
-            # Score it 0 or 2
-            matrix[i, j] <- (sample(1:2, 1) - 1) * 2
-          }
-        }
-      }
-      
-      if (verbose >= 2) {
-        cat(report("Generating haplotypes ... This may take some time\n"))
-      }
-      
-      sink(outfilespec)
-      
-      # For each individual, and for each locus, generate the relevant haplotype
-
-      for (j in 1:c) {
-        seq <- NA
-        # Reassign some variables
-        trimmed <- as.character(x@other$loc.metrics$TrimmedSequence[j])
-        snp <- x@loc.all[j]
-        snpos <- x@other$loc.metrics$SnpPosition[j]
-        # Shift the index for snppos to start from 1 not zero
-        snpos <- snpos + 1
-        for (i in 1:r) {
-          # If the score is homozygous for the reference allele
-            if (matrix[i, j] == 0 && !is.na(matrix[i, j])) {
-              seq[i] <- trimmed
-            }
-   
-          # If the score is homozygous for the alternate allele
-          if (matrix[i, j] == 2 && !is.na(matrix[i, j])) {
-            # Split the trimmed into a beginning sequence, the SNP and an end sequences
-            start <- stringr::str_sub(trimmed, end = snpos - 1)
-            snpbase <- stringr::str_sub(trimmed,
-                               start = (snpos),
-                               end = (snpos))
-            end <- stringr::str_sub(trimmed, start = snpos + 1)
-            # Extract the SNP transition bases (e.g. A and T)
-            state1 <- gsub("(.)/(.)", "\\1", snp, perl = TRUE)
-            state2 <- gsub("(.)/(.)", "\\2", snp, perl = TRUE)
-            # Change the SNP state to the alternate
-            if (snpbase == state1) {
-              snpbase <- state2
-            } else {
-              snpbase <- state1
-            }
-            
-              # Paste back to form the alternate fragment
-              target <- paste0(start, snpbase, end)
-              # Remove adaptors and save the trimmed alternate sequence
-              seq[i] <-  stringr::str_sub(target,
-                                 start = 1,
-                                 end = nchar(trimmed))
-          }
-          
-          # If the SNP state is missing, assign NNNNs
-          if (is.na(matrix[i, j])) {
-            seq[i] <- "N"
-              seq[i] <-
-                stringr::str_pad(
-                  seq[i],
-                  nchar(trimmed),
-                  side = c("right"),
-                  pad = "N"
-                )
-          }
-        }
-
-        cat(paste0(nInd(x)," ",nchar(seq[1])),"\n")
-        cat(paste0(locNames(x)[j],"^",indNames(x)," ",seq,"\n"))
-        
-      }  
-      
-      # Close the output fastA file
-      sink()
-      
-    }
-  
-  # merge secondaries
-  if (merge.secondaries) {
-
-    if (verbose >= 2) {
+  if (verbose >= 2) {
+    if (!isTRUE(x@other$loc.metrics.flags$monomorphs)) {
       cat(report(
-        paste(
-          "  Merging secondary alleles\n"
-        )
+        "  Monomorphic loci, if present, are written: they are informative",
+        "for BPP\n"
       ))
     }
+    if (method == 1) {
+      cat(report(
+        "  Writing heterozygous sites as IUPAC ambiguity codes (set phase = 1",
+        "in the BPP control file)\n"
+      ))
+    } else {
+      cat(report(
+        "  Writing one haplotype per individual, chosen at random where it is",
+        "heterozygous (set phase = 0 in the BPP control file)\n"
+      ))
+    }
+  }
 
-    # Load the alignment written above. The file holds one block per locus,
-    # in the locus order of the position-sorted object: a header line
-    # '<nInd> <seqlen>' followed by one sequence line per individual, in
-    # indNames(x) order.
-    con <- file(outfilespec, "r")
-    bppf <- trimws(readLines(con))
-    close(con)
+  # DO THE JOB
 
-    block.len <- nInd(x) + 1
-    blocks <- lapply(seq_len(nLoc(x)), function(j) {
-      bppf[((j - 1) * block.len + 1):(j * block.len)]
-    })
+  lm <- x@other$loc.metrics
+  trimmed <- toupper(as.character(lm$TrimmedSequence))
+  # 1-based position of the SNP in the tag
+  snppos <- suppressWarnings(as.numeric(as.character(lm$SnpPosition))) + 1
+  alleles <- strsplit(as.character(x@loc.all), "/", fixed = TRUE)
+  allele1 <- toupper(vapply(alleles, `[`, "", 1))
+  allele2 <- toupper(vapply(alleles, `[`, "", 2))
 
-    # Identify clones represented by more than one locus (secondaries)
-    a <- strsplit(as.character(x@other$loc.metrics$AlleleID), "\\|")
-    cloneid <- unlist(lapply(a, "[", 1))
-    tc <- table(cloneid)
-    sn <- names(tc[tc > 1])
+  # Tag of each SNP row: the clone ID (AlleleID before the first '|');
+  # without it, each locus is its own tag
+  if (!is.null(lm$AlleleID)) {
+    tag <- sub("\\|.*$", "", as.character(lm$AlleleID))
+  } else if (!is.null(lm$CloneID)) {
+    tag <- sub("\\|.*$", "", as.character(lm$CloneID))
+  } else {
+    tag <- locNames(x)
+  }
+  no_tag <- is.na(tag) | tag == ""
+  tag[no_tag] <- locNames(x)[no_tag]
 
-    if (length(sn) > 0) {
-      drop <- rep(FALSE, nLoc(x))
+  if (verbose >= 2) {
+    cat(report(
+      "  Removing loci for which SNP position is outside the length of the",
+      "trimmed sequences\n"
+    ))
+  }
+  # Same criterion as gl.filter.overshoot(); only the row is removed
+  overshoot <- !is.na(snppos) & !is.na(trimmed) & snppos > nchar(trimmed)
 
-      for (xx in seq_along(sn)) {
-        loci <- which(cloneid == sn[xx])
-        # 1-based position of each SNP within the shared sequence tag;
-        # ascending because the object is sorted by position
-        snppos <- x@other$loc.metrics$SnpPosition[loci] + 1
-        nsec <- length(loci)
+  # A tag must carry one of the SNP's two alleles at SnpPosition; when it
+  # carries neither, the sequence belongs to another locus and the whole tag
+  # is removed
+  nucleotides <- c("A", "C", "G", "T")
+  base <- substr(trimmed, snppos, snppos)
+  matches <- !is.na(base) & (base == allele1 | base == allele2) &
+    allele1 %in% nucleotides & allele2 %in% nucleotides
+  matches[is.na(matches)] <- FALSE
+  unusable <- !overshoot & !matches
+  in_bad_tag <- !overshoot & tag %in% unique(tag[unusable])
+  n_unusable <- sum(in_bad_tag)
+  if (n_unusable > 0 && verbose >= 1) {
+    cat(warn(
+      "  Warning:", n_unusable, "loci removed: at", sum(unusable), "of them",
+      "the TrimmedSequence base at SnpPosition is neither allele in loc.all,",
+      "and the others share a tag with one of these. The sequence metadata",
+      "of this object are inconsistent, so the loci that remain may be wrong",
+      "as well: check @other$loc.metrics$TrimmedSequence and SnpPosition",
+      "against loc.all\n"
+    ))
+  }
 
-        # Sequence part of each locus block, one element per individual
-        seqs <- lapply(loci, function(j) {
-          sub("^\\S+ ", "", blocks[[j]][-1])
-        })
+  keep <- which(!overshoot & !in_bad_tag)
+  if (length(keep) == 0) {
+    stop(error(
+      "Fatal Error: no loci remain after removing loci whose SNP falls",
+      "outside the TrimmedSequence or whose TrimmedSequence does not carry",
+      "either allele at SnpPosition\n"
+    ))
+  }
+  # Loci in order of SNP position (order() keeps ties in input order); each
+  # tag is written where its first SNP falls in this order
+  keep <- keep[order(snppos[keep])]
+  rows_by_tag <- split(keep, factor(tag[keep], levels = unique(tag[keep])))
 
-        # Concatenate non-overlapping segments: the first sequence up to and
-        # including its SNP, each later sequence from just after the previous
-        # SNP up to and including its own SNP, then the tail of the last
-        # sequence beyond its SNP
-        merged <- substr(seqs[[1]], 1, snppos[1])
-        for (ii in 2:nsec) {
-          merged <- paste0(merged,
-                           substr(seqs[[ii]], snppos[ii - 1] + 1, snppos[ii]))
+  # Names: BPP ends a sequence name at the first space and splits Imap lines
+  # on whitespace
+  ind <- indNames(x)
+  ind_clean <- gsub("[[:space:]]+", "_", ind)
+  pops <- as.character(pop(x))
+  pop_clean <- gsub("[[:space:]]+", "_", pops)
+  if (length(unique(ind_clean)) < length(unique(ind))) {
+    stop(error(
+      "Fatal Error: replacing whitespace with '_' makes some individual",
+      "names identical; rename the individuals first\n"
+    ))
+  }
+  if (length(unique(pop_clean)) < length(unique(pops))) {
+    stop(error(
+      "Fatal Error: replacing whitespace with '_' makes some population",
+      "names identical; rename the populations first\n"
+    ))
+  }
+  n_ind_ws <- sum(ind_clean != ind)
+  n_pop_ws <- length(unique(pops[pop_clean != pops]))
+  if ((n_ind_ws > 0 || n_pop_ws > 0) && verbose >= 1) {
+    cat(warn(
+      "  Warning: whitespace replaced by '_' in", n_ind_ws, "individual",
+      "names and", n_pop_ws, "population names, because BPP cannot read",
+      "names with whitespace\n"
+    ))
+  }
+
+  if (verbose >= 2) {
+    cat(report("  Generating haplotypes ... This may take some time\n"))
+  }
+  geno <- utils.fbm.decode(x, what = funname, bytes = 8, verbose = verbose)
+  n_ind <- nInd(x)
+
+  iupac <- c(AC = "M", AG = "R", AT = "W", CG = "S", CT = "Y", GT = "K")
+  # Unphased diploid sequence of two haplotypes: IUPAC code where they
+  # differ, N where either is N
+  merge_pair <- function(s, t) {
+    s <- strsplit(s, "", fixed = TRUE)[[1]]
+    t <- strsplit(t, "", fixed = TRUE)[[1]]
+    d <- s != t
+    unknown <- d & (s == "N" | t == "N")
+    s[d] <- iupac[paste0(pmin(s[d], t[d]), pmax(s[d], t[d]))]
+    s[unknown] <- "N"
+    paste(s, collapse = "")
+  }
+
+  con <- file(outfilespec, open = "w")
+  on.exit(close(con), add = TRUE)
+
+  n_merged <- 0L
+  n_missing <- 0L
+  n_inconsistent <- 0L
+
+  for (rows in rows_by_tag) {
+    len <- max(nchar(trimmed[rows]))
+    # Reference and SNP tag of each row, padded with N to the tag length
+    # (the rows of a tag normally share one length)
+    ref <- trimmed[rows]
+    short <- nchar(ref) < len
+    ref[short] <- paste0(ref[short], strrep("N", len - nchar(ref[short])))
+    alt <- ref
+    substr(ref, snppos[rows], snppos[rows]) <- allele1[rows]
+    substr(alt, snppos[rows], snppos[rows]) <- allele2[rows]
+    g <- geno[, rows, drop = FALSE]
+
+    if (length(rows) == 1) {
+      label <- locNames(x)[rows]
+      g1 <- g[, 1]
+      seqs <- rep(ref, n_ind)
+      seqs[!is.na(g1) & g1 == 2] <- alt
+      het <- which(!is.na(g1) & g1 == 1)
+      if (length(het) > 0) {
+        if (method == 1) {
+          seqs[het] <- merge_pair(ref, alt)
+        } else {
+          pick <- sample.int(2, length(het), replace = TRUE)
+          seqs[het] <- c(ref, alt)[pick]
         }
-        merged <- paste0(merged,
-                         substr(seqs[[nsec]], snppos[nsec] + 1,
-                                nchar(seqs[[nsec]])))
-
-        # Replace the clone's first block with the merged block, its header
-        # recomputed from the merged length, and mark every superseded block
-        # (header and sequences) for deletion
-        labels <- sub(" .*$", "", blocks[[loci[1]]][-1])
-        blocks[[loci[1]]] <- c(paste0(nInd(x), " ", nchar(merged[1])),
-                               paste0("sec-", labels, " ", merged))
-        drop[loci[-1]] <- TRUE
       }
+      seqs[is.na(g1)] <- strrep("N", len)
+      n_missing <- n_missing + sum(is.na(g1))
+    } else {
+      # Several SNPs: each call places the individual on the row's
+      # reference tag (0), SNP tag (2) or both (1); the union of these tags
+      # is accepted when it has one or two members and reproduces every call
+      n_merged <- n_merged + 1L
+      label <- paste0("sec-", locNames(x)[rows[1]])
+      haps <- unique(c(ref, alt))
+      iref <- match(ref, haps)
+      ialt <- match(alt, haps)
+      carried <- matrix(FALSE, n_ind, length(haps))
+      for (k in seq_along(rows)) {
+        gk <- g[, k]
+        carried[, iref[k]] <- carried[, iref[k]] | (!is.na(gk) & gk <= 1)
+        carried[, ialt[k]] <- carried[, ialt[k]] | (!is.na(gk) & gk >= 1)
+      }
+      n_hap <- rowSums(carried)
+      consistent <- n_hap >= 1 & n_hap <= 2
+      for (k in seq_along(rows)) {
+        on_ref <- carried[, iref[k]]
+        on_alt <- carried[, ialt[k]]
+        predicted <- ifelse(on_ref & on_alt, 1,
+                            ifelse(on_ref, 0, ifelse(on_alt, 2, NA)))
+        called <- !is.na(g[, k])
+        consistent <- consistent &
+          (!called | (!is.na(predicted) & predicted == g[, k]))
+      }
+      n_missing <- n_missing + sum(n_hap == 0)
+      n_inconsistent <- n_inconsistent + sum(n_hap > 0 & !consistent)
 
-      con <- file(outfilespec, "w")
-      writeLines(unlist(blocks[!drop]), con = con)
-      close(con)
+      seqs <- rep(strrep("N", len), n_ind)
+      ok <- which(consistent)
+      if (length(ok) > 0) {
+        first <- max.col(carried[ok, , drop = FALSE], ties.method = "first")
+        last <- max.col(carried[ok, , drop = FALSE], ties.method = "last")
+        het <- first != last
+        if (method == 1) {
+          s <- haps[first]
+          if (any(het)) {
+            pairs <- unique(cbind(first[het], last[het]))
+            merged <- apply(pairs, 1, function(p) merge_pair(haps[p[1]],
+                                                             haps[p[2]]))
+            s[het] <- merged[match(paste(first[het], last[het]),
+                                   paste(pairs[, 1], pairs[, 2]))]
+          }
+        } else {
+          pick <- first
+          if (any(het)) {
+            draw <- sample.int(2, sum(het), replace = TRUE)
+            pick[het] <- ifelse(draw == 1, first[het], last[het])
+          }
+          s <- haps[pick]
+        }
+        # A SNP whose call is missing is written as N at its position
+        for (k in seq_along(rows)) {
+          na_k <- is.na(g[ok, k])
+          if (any(na_k)) {
+            substr(s[na_k], snppos[rows[k]], snppos[rows[k]]) <- "N"
+          }
+        }
+        seqs[ok] <- s
+      }
+    }
 
-    } #if length sn > 0
-  } # if merge.secondaries
-  
-  
-    
-    # Imap file
-    sink(outfilespec_imap)
-    cat(paste0(indNames(x), " ", pop(x), "\n"), sep = "")
-    sink()
+    writeLines(c(paste(n_ind, len),
+                 paste0(label, "^", ind_clean, " ", seqs)), con)
+  }
+
+  # Imap file
+  writeLines(paste(ind_clean, pop_clean), outfilespec_imap)
+
+  if (verbose >= 3) {
+    cat(report("  Loci (SNPs) in the input:", nLoc(x), "\n"))
+    cat(report("  Loci removed, SNP outside the trimmed sequence:",
+               sum(overshoot), "\n"))
+    cat(report("  Loci removed, TrimmedSequence does not carry an allele:",
+               n_unusable, "\n"))
+    cat(report("  Sequence tags written as loci:", length(rows_by_tag),
+               "; tags combined from more than one SNP row:", n_merged,
+               "\n"))
+    cat(report("  Sequences written as N: missing data", n_missing,
+               "; calls that no pair of haplotypes reproduces",
+               n_inconsistent, "\n"))
+    cat(report("  Sequence file:", outfilespec, "\n"))
+    cat(report("  Imap file:", outfilespec_imap, "\n"))
+  }
 
   # FLAG SCRIPT END
 
