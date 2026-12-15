@@ -180,6 +180,29 @@ interpretable as sequence data.
 Proposed change: drop `build =`; standard verbose text; one-paragraph
 description; example on a platypus.gl subset.
 
+### Addendum (2026-12-15, after PR #466 was merged)
+
+**F12 [HIGH, confidence: high] -- newer reports: the SNP tag is rebuilt
+from the wrong sequence (principle: output correctness; no catalogue rule
+fits)**
+`R/gl2bpp.r` (as merged in #466) builds both tags of a row from
+`TrimmedSequence` by placing allele 1 or 2 at SnpPosition. Newer
+SNP_mapping reports have no `TrimmedSequence`; they give both tags
+(`TrimmedSequenceRef`, `TrimmedSequenceSnp`), and `gl.read.dart()` copies
+`TrimmedSequenceSnp` into `TrimmedSequence` (`R/utils.dart2genlight.r:227`).
+The two tags can differ at more positions than the reported SNP. Found
+while checking the forum reply that recommends `gl2bpp()`; the Phase C
+check (0 wrong of 91,621 homozygous calls) looked only at SnpPosition.
+Failure scenario, DPla24-9425 SNP_mapping report (376 individuals, 22,054
+SNPs): in 1,927 of 15,418 single-SNP tags the reference haplotype keeps the
+SNP tag's other differences, so variable positions linked to the SNP are
+written as invariant (every haplotype shows the SNP tag's base); in the
+3,069 multi-SNP tags, 228,907 individual x tag cells are written as N
+because the rebuilt tags do not reproduce the calls. Built from the two
+report sequences, 13,764 cells fail. Older reports (one `TrimmedSequence`:
+platypus.gl, testset.gl, testset2.gl) are unaffected.
+Proposed change: change 9.
+
 ## Proposed changes
 
 1. Replace the per-SNP writer with the per-tag construction: haplotypes
@@ -212,6 +235,10 @@ description; example on a platypus.gl subset.
 7. Rewrite `@details` and fix the console messages (F8, F9).
 8. House formatting: `build =`, verbose text, description, example on
    platypus.gl (F11).
+9. (Addendum) When `TrimmedSequenceRef` and `TrimmedSequenceSnp` are both
+   present, use them as each row's two tags; keep the base swap for
+   reports with one `TrimmedSequence` (F12).
+   **Consequence: output changes for objects read from newer reports.**
 
 ## Coverage
 
@@ -250,6 +277,7 @@ description; example on a platypus.gl subset.
 | 6 | approved | Luis | |
 | 7 | approved | Luis | |
 | 8 | approved | Luis | |
+| 9 | approved | Luis | 2026-12-15, after #466 was merged; applied in a follow-up PR |
 
 ## Outcome (Phase C)
 
@@ -266,6 +294,7 @@ All eight changes applied.
 | 6 | `utils.fbm.decode()`, sorting an index | gen and FBM files identical at block sizes 1 GB and one locus, methods 1 and 2; console identical apart from the decode line; stops above `dartR_fbm_max_decode_gb` |
 | 7 | `@details` rewritten; method-specific message; summary at `verbose >= 3` | run at `verbose = 3`, methods 1 and 2 |
 | 8 | `build =` dropped, DOC2 verbose text, one-paragraph description, example on platypus.gl | `devtools::document()`: only `man/gl2bpp.Rd` changed; `NAMESPACE` unchanged; roxygen ASCII only |
+| 9 | follow-up PR, branch `review-gl2bpp-refsnp` from `origin/dev` 0e005306 | platypus.gl, testset.gl and testset2.gl (call rate 1): files byte-identical to the #466 version, methods 1 and 2. DPla24-9425 report: sequences that no pair of tags reproduces 228,907 -> 13,764; 400 random single-SNP tags, 138,097 homozygous and missing sequences all equal to the report's sequences; 9 s for 22,054 SNPs. |
 
 Implementation decisions within the approved changes:
 
@@ -294,6 +323,26 @@ Caller grep: no callers in sibling packages; the dartR app passes
 entry added under 1.3.2. Not run: BPP itself (not installed) and a full
 `devtools::check()`.
 
+Change 9, implementation decisions:
+
+- A SNP whose two report sequences are identical (3 rows in DPla24-9425,
+  all where the SNP removes the restriction site) has no distinct SNP tag;
+  its SNP tag is built from `TrimmedSequenceRef` by placing allele 2 at
+  SnpPosition, as for older reports, instead of removing its tag with the
+  change-3 warning.
+- A row with a missing `TrimmedSequenceSnp` falls back the same way.
+- When the two tags differ in length (8 rows: the SNP removes the
+  restriction site that ends the reference tag), the shorter is completed
+  with N at the end; a SNP beyond the end of either tag is removed as
+  overshoot (7 rows, against 3 when only the SNP tag was checked).
+- The allele check (change 3) requires allele 1 in the reference tag and
+  allele 2 in the SNP tag at SnpPosition.
+- The sequence columns are read with `[[ ]]`: `$TrimmedSequence` on a data
+  frame matches `TrimmedSequenceRef` by partial name when it is alone.
+
+Tests: `tests/testthat/test-gl2bpp.R`, 19 tests, 109 assertions pass;
+`test-position-slot.R`, 18 pass.
+
 ```json
 {
   "function": "gl2bpp",
@@ -315,7 +364,8 @@ entry added under 1.3.2. Not run: BPP itself (not installed) and a full
     {"id": "F8", "severity": "MEDIUM", "confidence": "medium", "rule": "DOC5", "status": "applied", "change": 7},
     {"id": "F9", "severity": "LOW", "confidence": "high", "rule": "VRB1", "status": "applied", "change": 7},
     {"id": "F10", "severity": "LOW", "confidence": "high", "rule": "STY1", "status": "applied", "change": 4},
-    {"id": "F11", "severity": "LOW", "confidence": "high", "rule": "DOC1", "status": "applied", "change": 8}
+    {"id": "F11", "severity": "LOW", "confidence": "high", "rule": "DOC1", "status": "applied", "change": 8},
+    {"id": "F12", "severity": "HIGH", "confidence": "high", "rule": "output-correctness", "status": "applied", "change": 9}
   ],
   "coverage_skipped": ["BPP executable round trip: BPP not installed"],
   "status": "pr-open",

@@ -10,20 +10,26 @@
 #'
 #' @details
 #' \strong{One locus per tag.} DArT calls each SNP from the reads that match
-#' two exact tag sequences: the TrimmedSequence (reference tag) and the same
-#' sequence carrying the alternative allele (SNP tag). A genotype of 0, 1 or
-#' 2 therefore says whether an individual carries the reference tag, both
-#' tags, or the SNP tag. Each tag (the clone ID, the part of AlleleID before
-#' the first '|') is written as one locus. When a tag carries several SNPs,
-#' their rows are combined to rebuild the individual's two haplotypes; when
-#' no pair of haplotypes reproduces all its calls, the individual is written
-#' as N at that locus. Do not remove secondaries (gl.filter.secondaries())
-#' before running this function.
+#' two exact tag sequences: the reference tag and the SNP tag. A genotype of
+#' 0, 1 or 2 therefore says whether an individual carries the reference tag,
+#' both tags, or the SNP tag. Newer reports give both sequences
+#' (TrimmedSequenceRef and TrimmedSequenceSnp), which can differ at more
+#' positions than the reported SNP; both are written as they are. Older
+#' reports give only the reference tag (TrimmedSequence), and the SNP tag is
+#' built by placing the alternative allele at SnpPosition; so is a SNP whose
+#' two sequences are identical in the report. Each tag (the clone ID, the
+#' part of AlleleID before the first '|') is written as one locus. When a
+#' tag carries several SNPs, their rows are combined to rebuild the
+#' individual's two haplotypes; when no pair of haplotypes reproduces all
+#' its calls, the individual is written as N at that locus. Do not remove
+#' secondaries (gl.filter.secondaries()) before running this function.
 #'
-#' The bases at SNP positions come from the alleles in loc.all; all other
-#' bases come from the TrimmedSequence. A SNP whose call is missing is
-#' written as N at its position, and an individual missing at every SNP of
-#' a tag is written as a sequence of N (BPP treats N as missing data). Every
+#' With TrimmedSequence alone, the bases at SNP positions come from the
+#' alleles in loc.all and all other bases from the TrimmedSequence. When the
+#' two tags of a SNP differ in length, the shorter is completed with N. A
+#' SNP whose call is missing is written as N at its position, and an
+#' individual missing at every SNP of a tag is written as a sequence of N
+#' (BPP treats N as missing data). Every
 #' individual is written at every locus, so the number of sequences per
 #' species in the species&tree line of the control file is the number of
 #' individuals of each population.
@@ -37,10 +43,12 @@
 #' allele at every heterozygous site; call set.seed() first for
 #' reproducible output.
 #'
-#' \strong{Checks.} Loci whose SNP falls outside the TrimmedSequence are
-#' removed, as in gl.filter.overshoot(). Loci whose TrimmedSequence base at
-#' SnpPosition (0-based) is neither allele in loc.all are removed with the
-#' other SNPs of their tag: such a sequence cannot be the tag of that SNP,
+#' \strong{Checks.} Loci whose SNP falls outside a tag sequence are
+#' removed, as in gl.filter.overshoot(). Loci whose sequences do not carry
+#' the alleles in loc.all at SnpPosition (0-based) are removed with the
+#' other SNPs of their tag: allele 1 in TrimmedSequenceRef and allele 2 in
+#' TrimmedSequenceSnp, or either allele in TrimmedSequence when only that
+#' column is given. Such a sequence cannot be the tag of that SNP,
 #' which shows that the sequence metadata of the object are inconsistent
 #' (for example after objects are merged), so the loci that remain may be
 #' wrong as well. Whitespace in individual and population names is replaced
@@ -54,8 +62,9 @@
 #' (theta) upwards.
 #'
 #' @param x Name of the genlight object containing the SNP data, with
-#' 'TrimmedSequence' and 'SnpPosition' in the locus metrics and the alleles
-#' in loc.all [required].
+#' 'SnpPosition' and the tag sequences ('TrimmedSequenceRef' and
+#' 'TrimmedSequenceSnp', or 'TrimmedSequence') in the locus metrics and the
+#' alleles in loc.all [required].
 #' @param method 1, heterozygous sites as IUPAC ambiguity codes; 2, one
 #' haplotype chosen at random, see details [default 1].
 #' @param merge.secondaries Deprecated. The SNPs of a tag are always written
@@ -135,10 +144,16 @@ gl2bpp <- function(x,
     ))
   }
 
-  if (length(x@other$loc.metrics$TrimmedSequence) != nLoc(x)) {
+  # [[ ]], not $: $ on a data frame matches a partial name, so
+  # $TrimmedSequence would return TrimmedSequenceRef when it is alone
+  lmc <- x@other$loc.metrics
+  has_pair <- length(lmc[["TrimmedSequenceRef"]]) == nLoc(x) &&
+    length(lmc[["TrimmedSequenceSnp"]]) == nLoc(x)
+  if (length(lmc[["TrimmedSequence"]]) != nLoc(x) && !has_pair) {
     stop(error(
-      "Fatal Error: Data must include Trimmed Sequences for each loci in a",
-      "column called 'TrimmedSequence' in the @other$loc.metrics slot.\n"
+      "Fatal Error: Data must include the sequence of each locus in",
+      "@other$loc.metrics: a column called 'TrimmedSequence', or the columns",
+      "'TrimmedSequenceRef' and 'TrimmedSequenceSnp'.\n"
     ))
   }
   if (length(x@other$loc.metrics$SnpPosition) != nLoc(x)) {
@@ -176,7 +191,28 @@ gl2bpp <- function(x,
   # DO THE JOB
 
   lm <- x@other$loc.metrics
-  trimmed <- toupper(as.character(lm$TrimmedSequence))
+  n_loc <- nLoc(x)
+  seq_col <- function(v) {
+    if (length(v) != n_loc) {
+      return(rep(NA_character_, n_loc))
+    }
+    toupper(as.character(v))
+  }
+  trimmed <- seq_col(lm[["TrimmedSequence"]])
+  # Reference and SNP tag of each row. Newer reports give both tags, which
+  # can differ at more positions than the reported SNP (gl.read.dart() then
+  # copies TrimmedSequenceSnp into TrimmedSequence); older reports give the
+  # reference tag only, and the SNP tag is built from it
+  seq_ref <- seq_col(lm[["TrimmedSequenceRef"]])
+  seq_snp <- seq_col(lm[["TrimmedSequenceSnp"]])
+  # Identical sequences give no SNP tag (seen where the SNP removes the
+  # restriction site); the SNP tag is then built from the reference tag
+  pair <- !is.na(seq_ref) & !is.na(seq_snp) & nzchar(seq_ref) &
+    nzchar(seq_snp) & seq_ref != seq_snp
+  has_ref <- !is.na(seq_ref) & nzchar(seq_ref)
+  base_seq <- ifelse(has_ref, seq_ref, trimmed)
+  ref_seq <- ifelse(pair, seq_ref, base_seq)
+  alt_seq <- ifelse(pair, seq_snp, base_seq)
   # 1-based position of the SNP in the tag
   snppos <- suppressWarnings(as.numeric(as.character(lm$SnpPosition))) + 1
   alleles <- strsplit(as.character(x@loc.all), "/", fixed = TRUE)
@@ -196,32 +232,42 @@ gl2bpp <- function(x,
   tag[no_tag] <- locNames(x)[no_tag]
 
   if (verbose >= 2) {
+    if (any(pair)) {
+      cat(report(
+        "  Using the reference and SNP tag sequences of each locus",
+        "(TrimmedSequenceRef and TrimmedSequenceSnp)\n"
+      ))
+    }
     cat(report(
       "  Removing loci for which SNP position is outside the length of the",
       "trimmed sequences\n"
     ))
   }
-  # Same criterion as gl.filter.overshoot(); only the row is removed
-  overshoot <- !is.na(snppos) & !is.na(trimmed) & snppos > nchar(trimmed)
+  # Same criterion as gl.filter.overshoot(), applied to both tags; only the
+  # row is removed
+  overshoot <- !is.na(snppos) & !is.na(ref_seq) & !is.na(alt_seq) &
+    (snppos > nchar(ref_seq) | snppos > nchar(alt_seq))
 
-  # A tag must carry one of the SNP's two alleles at SnpPosition; when it
-  # carries neither, the sequence belongs to another locus and the whole tag
-  # is removed
+  # The reference tag must carry allele 1 and the SNP tag allele 2 at
+  # SnpPosition (a single TrimmedSequence, either allele); otherwise the
+  # sequence belongs to another locus and the whole tag is removed
   nucleotides <- c("A", "C", "G", "T")
-  base <- substr(trimmed, snppos, snppos)
-  matches <- !is.na(base) & (base == allele1 | base == allele2) &
-    allele1 %in% nucleotides & allele2 %in% nucleotides
-  matches[is.na(matches)] <- FALSE
+  base_ref <- substr(ref_seq, snppos, snppos)
+  base_alt <- substr(alt_seq, snppos, snppos)
+  matches <- ifelse(pair, base_ref == allele1 & base_alt == allele2,
+                    base_ref == allele1 | base_ref == allele2)
+  matches <- !is.na(matches) & matches & allele1 %in% nucleotides &
+    allele2 %in% nucleotides
   unusable <- !overshoot & !matches
   in_bad_tag <- !overshoot & tag %in% unique(tag[unusable])
   n_unusable <- sum(in_bad_tag)
   if (n_unusable > 0 && verbose >= 1) {
     cat(warn(
       "  Warning:", n_unusable, "loci removed: at", sum(unusable), "of them",
-      "the TrimmedSequence base at SnpPosition is neither allele in loc.all,",
+      "the tag sequences do not carry the alleles in loc.all at SnpPosition,",
       "and the others share a tag with one of these. The sequence metadata",
       "of this object are inconsistent, so the loci that remain may be wrong",
-      "as well: check @other$loc.metrics$TrimmedSequence and SnpPosition",
+      "as well: check the sequences and SnpPosition in @other$loc.metrics",
       "against loc.all\n"
     ))
   }
@@ -230,8 +276,8 @@ gl2bpp <- function(x,
   if (length(keep) == 0) {
     stop(error(
       "Fatal Error: no loci remain after removing loci whose SNP falls",
-      "outside the TrimmedSequence or whose TrimmedSequence does not carry",
-      "either allele at SnpPosition\n"
+      "outside the tag sequences or whose sequences do not carry the alleles",
+      "at SnpPosition\n"
     ))
   }
   # Loci in order of SNP position (order() keeps ties in input order); each
@@ -294,15 +340,30 @@ gl2bpp <- function(x,
   n_inconsistent <- 0L
 
   for (rows in rows_by_tag) {
-    len <- max(nchar(trimmed[rows]))
     # Reference and SNP tag of each row, padded with N to the tag length
-    # (the rows of a tag normally share one length)
-    ref <- trimmed[rows]
-    short <- nchar(ref) < len
-    ref[short] <- paste0(ref[short], strrep("N", len - nchar(ref[short])))
-    alt <- ref
-    substr(ref, snppos[rows], snppos[rows]) <- allele1[rows]
-    substr(alt, snppos[rows], snppos[rows]) <- allele2[rows]
+    # (a SNP tag is longer when the SNP removes the restriction site that
+    # ends the reference tag)
+    ref <- ref_seq[rows]
+    alt <- alt_seq[rows]
+    len <- max(nchar(c(ref, alt)))
+    pad <- function(s) {
+      short <- nchar(s) < len
+      s[short] <- paste0(s[short], strrep("N", len - nchar(s[short])))
+      s
+    }
+    ref <- pad(ref)
+    alt <- pad(alt)
+    # Single TrimmedSequence: the two tags differ only at SnpPosition
+    swap <- !pair[rows]
+    if (any(swap)) {
+      at <- snppos[rows][swap]
+      r <- ref[swap]
+      a <- alt[swap]
+      substr(r, at, at) <- allele1[rows][swap]
+      substr(a, at, at) <- allele2[rows][swap]
+      ref[swap] <- r
+      alt[swap] <- a
+    }
     g <- geno[, rows, drop = FALSE]
 
     if (length(rows) == 1) {
@@ -395,8 +456,11 @@ gl2bpp <- function(x,
     cat(report("  Loci (SNPs) in the input:", nLoc(x), "\n"))
     cat(report("  Loci removed, SNP outside the trimmed sequence:",
                sum(overshoot), "\n"))
-    cat(report("  Loci removed, TrimmedSequence does not carry an allele:",
+    cat(report("  Loci removed, sequences do not carry the alleles:",
                n_unusable, "\n"))
+    cat(report("  Loci with both tag sequences in the report:",
+               sum(pair[keep]), "; with the SNP tag built at SnpPosition:",
+               sum(!pair[keep]), "\n"))
     cat(report("  Sequence tags written as loci:", length(rows_by_tag),
                "; tags combined from more than one SNP row:", n_merged,
                "\n"))
