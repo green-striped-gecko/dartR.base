@@ -283,6 +283,8 @@ Implementation decisions within the approved changes:
   change 3 and counted with it (the previous writer produced the string
   "NA" inside the sequence).
 
+PR: green-striped-gecko/dartR.base#466.
+
 Tests: `tests/testthat/test-gl2bpp.R`, 17 tests, 98 assertions pass; every
 changed expectation is annotated with its approved change.
 `tests/testthat/test-position-slot.R`: 18 assertions pass. Run time on
@@ -317,6 +319,6 @@ entry added under 1.3.2. Not run: BPP itself (not installed) and a full
   ],
   "coverage_skipped": ["BPP executable round trip: BPP not installed"],
   "status": "pr-open",
-  "pr": null
+  "pr": 466
 }
 ```
